@@ -1,0 +1,210 @@
+openapi: 3.0.3
+info:
+  title: Task Management API
+  version: 1.0.0
+  description: Laravel REST API for the full-stack task management assessment.
+servers:
+  - url: http://127.0.0.1:8000/api
+  - url: http://backend.test/api
+security:
+  - bearerAuth: []
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    User:
+      type: object
+      properties:
+        id: { type: integer, example: 1 }
+        name: { type: string, example: Admin User }
+        email: { type: string, example: admin@example.com }
+        role: { type: string, example: admin }
+    Task:
+      type: object
+      properties:
+        id: { type: integer, example: 1 }
+        title: { type: string, example: Build API }
+        description: { type: string, nullable: true }
+        status: { type: string, example: todo }
+        priority: { type: string, example: high }
+        assigned_user_id: { type: integer, nullable: true, example: 2 }
+        created_by: { type: integer, example: 1 }
+        due_date: { type: string, format: date, nullable: true }
+    TaskPayload:
+      type: object
+      required: [title, status, priority]
+      properties:
+        title: { type: string, example: Build API }
+        description: { type: string, nullable: true, example: Core task endpoints }
+        status: { type: string, enum: [todo, in_progress, review, blocked, done], example: todo }
+        priority: { type: string, enum: [low, medium, high, urgent], example: high }
+        assigned_user_id: { type: integer, nullable: true, example: 2 }
+        due_date: { type: string, format: date, nullable: true }
+    Attachment:
+      type: object
+      properties:
+        id: { type: integer, example: 1 }
+        task_id: { type: integer, example: 1 }
+        file_name: { type: string, example: spec.pdf }
+        file_size: { type: integer, example: 102400 }
+        mime_type: { type: string, example: application/pdf }
+        uploaded_at: { type: string, format: date-time }
+    Comment:
+      type: object
+      properties:
+        id: { type: integer, example: 1 }
+        task_id: { type: integer, example: 1 }
+        user_id: { type: integer, example: 1 }
+        comment: { type: string, example: Looks good. }
+        created_at: { type: string, format: date-time }
+paths:
+  /auth/login:
+    post:
+      summary: User authentication with JWT
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email, example: admin@example.com }
+                password: { type: string, example: password }
+      responses:
+        "200":
+          description: JWT token and authenticated user.
+  /auth/logout:
+    post:
+      summary: Revoke the current JWT
+      responses:
+        "200":
+          description: Token revoked.
+  /auth/me:
+    get:
+      summary: Get current user info
+      responses:
+        "200":
+          description: Current authenticated user.
+  /tasks:
+    get:
+      summary: List tasks with pagination, filtering, and sorting
+      parameters:
+        - { name: page, in: query, schema: { type: integer, example: 1 } }
+        - { name: per_page, in: query, schema: { type: integer, example: 15 } }
+        - { name: status, in: query, schema: { type: string, example: todo } }
+        - { name: priority, in: query, schema: { type: string, example: high } }
+        - { name: assigned_user_id, in: query, schema: { type: integer, example: 2 } }
+        - { name: search, in: query, schema: { type: string, example: API } }
+        - { name: sort_by, in: query, schema: { type: string, enum: [title, status, priority, due_date, created_at] } }
+        - { name: sort_direction, in: query, schema: { type: string, enum: [asc, desc] } }
+      responses:
+        "200":
+          description: Paginated task list.
+    post:
+      summary: Create a new task
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TaskPayload"
+      responses:
+        "201":
+          description: Task created.
+  /tasks/stream:
+    get:
+      summary: Server-Sent Events stream for live task snapshots
+      description: Uses Bearer auth or `access_token` query parameter for native EventSource clients.
+      parameters:
+        - { name: access_token, in: query, required: false, schema: { type: string } }
+      responses:
+        "200":
+          description: text/event-stream response emitting `snapshot` events.
+          content:
+            text/event-stream:
+              schema:
+                type: string
+  /tasks/{id}:
+    put:
+      summary: Update a task
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TaskPayload"
+      responses:
+        "200":
+          description: Task updated.
+    delete:
+      summary: Delete a task
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "204":
+          description: Task deleted.
+  /tasks/{id}/attachments:
+    post:
+      summary: Upload a task attachment
+      description: Supports JPEG, PNG, WebP, PDF, text, CSV, Word documents, MP4, and WebM files up to 50MB.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary }
+      responses:
+        "201":
+          description: Attachment uploaded and queued for processing.
+  /attachments/{id}/download:
+    get:
+      summary: Download an attachment
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200":
+          description: File stream.
+  /attachments/{id}:
+    delete:
+      summary: Delete an attachment
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "204":
+          description: Attachment deleted.
+  /tasks/{id}/comments:
+    get:
+      summary: List task comments
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200":
+          description: Paginated comments.
+    post:
+      summary: Create a task comment
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [comment]
+              properties:
+                comment: { type: string, example: Looks good. }
+      responses:
+        "201":
+          description: Comment created.
